@@ -1,0 +1,26 @@
+# Production Environment Configuration
+# Usage: terraform workspace select prod && terraform apply -var-file="prod.tfvars"
+
+project_name   = "tfworkspace"
+location       = "uksouth"
+location_short = "uks"
+
+# Storage Account - Production Settings
+storage_account_tier             = "Standard"
+storage_replication_type         = "GZRS" # Zone-redundant geo-replication for prod
+min_tls_version                  = "TLS1_2"
+public_network_access_enabled    = false  # Locked down in production
+allow_public_access              = false  # No public access in prod
+
+# App Service - Production Settings
+app_service_sku = "P1v2"    # Premium tier for production
+app_always_on   = true      # Always on for production
+
+# Tags
+common_tags = {
+  Environment = "Production"
+  Project     = "Terraform Workspaces Lab"
+  ManagedBy   = "Terraform"
+  CostCentre  = "Production"
+  Criticality = "High"
+}
