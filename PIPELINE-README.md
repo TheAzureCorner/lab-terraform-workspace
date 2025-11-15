@@ -54,6 +54,28 @@ terraform/
 
 ---
 
+## 🚨 About This Example Pipeline 🚨
+
+> **📋 Important Note**
+>
+> The pipeline workflow file included in this repository is **an example for educational purposes**. It will not execute within this repository because:
+>
+> - The workflow demonstrates best practices and structure
+> - It serves as a template to understand the deployment flow
+> - You'll need to configure it with your own Azure credentials and settings
+>
+> **However, you can still explore it!**
+>
+> 1. Navigate to the **Actions** tab in your GitHub repository
+> 2. Click on the workflow file (e.g., "Terraform Workspaces Deployment")
+> 3. Explore the visual representation of the pipeline stages
+> 4. See how the Dev → Staging → Production flow is structured
+> 5. Review the approval gates and environment dependencies
+>
+> This provides valuable insight into how GitHub Actions visualises multi-stage deployments with approval workflows, helping you understand the deployment flow before implementing it in your own environment.
+
+---
+
 ## 📋 Prerequisites
 
 ### 1. Azure Service Principal Setup
