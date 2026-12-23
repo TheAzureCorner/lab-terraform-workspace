@@ -1,0 +1,129 @@
+# =============================================================================
+# 🧩 One workspace: plan it, then (optionally) deploy it after approval
+#
+# deploy.yml calls this once per workspace. The workspace name picks:
+#   🗂️ the Terraform workspace   terraform workspace select <name>
+#   📄 the var file swapped in   -var-file=environments/<name>.tfvars
+#   ⏸️ the GitHub environment    its approval rules and its OIDC trust
+# =============================================================================
+name: 🧩 Workspace
+
+on:
+  workflow_call:
+    inputs:
+      workspace:
+        description: "Workspace name: dev, staging or prod"
+        type: string
+        required: true
+      deploy:
+        description: "Apply the plan after the environment's approval"
+        type: boolean
+        default: false
+      destroy:
+        description: "Plan a destroy instead of a normal change"
+        type: boolean
+        default: false
+
+env:
+  TF_VERSION: "1.17.3"
+  TF_INPUT: false
+  WORKSPACE: ${{ inputs.workspace }}
+  ARM_USE_OIDC: true
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+defaults:
+  run:
+    working-directory: terraform
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 📋 Plan - what would change in this workspace?
+  # ---------------------------------------------------------------------------
+  plan:
+    name: 📋 Plan (${{ inputs.workspace }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+
+      - name: 🔧 Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: 🏗️ Init
+        run: terraform init
+
+      - name: 🗂️ Select workspace
+        run: terraform workspace select -or-create "$WORKSPACE"
+
+      - name: 📋 Plan
+        if: ${{ !inputs.destroy }}
+        run: terraform plan -var-file="environments/$WORKSPACE.tfvars" -out=tfplan
+
+      - name: 💣 Plan destroy
+        if: ${{ inputs.destroy }}
+        run: terraform plan -destroy -var-file="environments/$WORKSPACE.tfvars" -out=tfplan
+
+      - name: 📝 Show plan in summary
+        run: |
+          echo "## 📋 Terraform plan - \`$WORKSPACE\`" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          terraform show -no-color tfplan >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      # No secrets in this lab, so CD can apply the exact plan you reviewed.
+      - name: 📦 Save plan for deploy
+        if: ${{ inputs.deploy }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: tfplan-${{ inputs.workspace }}
+          path: terraform/tfplan
+          retention-days: 1
+
+  # ---------------------------------------------------------------------------
+  # 🚀 Deploy - apply that exact plan, after any approval this workspace needs
+  # ---------------------------------------------------------------------------
+  apply:
+    name: 🚀 Deploy (${{ inputs.workspace }})
+    if: ${{ inputs.deploy }}
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.workspace }} # ⏸️ staging and prod pause here until a reviewer approves
+    concurrency: tfstate-${{ inputs.workspace }} # one deployment per workspace at a time
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+
+      - name: 🔧 Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: 🏗️ Init
+        run: terraform init
+
+      - name: 🗂️ Select workspace
+        run: terraform workspace select "$WORKSPACE"
+
+      - name: 📥 Get the reviewed plan
+        uses: actions/download-artifact@v8
+        with:
+          name: tfplan-${{ inputs.workspace }}
+          path: terraform
+
+      # Fails safely if anything changed in this workspace since the plan was made.
+      - name: 🚀 Apply
+        run: terraform apply tfplan
+
+      - name: 📊 Show outputs
+        if: ${{ !inputs.destroy }}
+        run: |
+          echo "## 🎉 Deployed \`$WORKSPACE\`!" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          terraform output >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

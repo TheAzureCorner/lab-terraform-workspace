@@ -1,0 +1,115 @@
+# =============================================================================
+# 🚀 Terraform Workspaces CI/CD
+#
+#   🔍 CI - every pull request: format, validate, lint, then plan ALL 3 workspaces
+#   🚀 CD - main only: 🔵 dev -> 🟡 staging -> 🔴 prod, approving each step
+#
+# One codebase, one backend, three workspaces. Each stage only swaps the
+# workspace name and its var file from terraform/environments/.
+# GitHub signs in to Azure with OpenID Connect, so no passwords are stored.
+# Walkthrough of every block: docs/pipeline.md
+# =============================================================================
+name: 🚀 Terraform Workspaces CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["terraform/**", ".github/workflows/**"]
+  push:
+    branches: [main]
+    paths: ["terraform/**", ".github/workflows/**"]
+  workflow_dispatch:
+    inputs:
+      destroy:
+        description: "💣 Destroy all lab resources (every workspace)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read # read the code
+  id-token: write # sign in to Azure with OIDC
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 🔍 CI - is the code valid? (no Azure sign-in needed)
+  # ---------------------------------------------------------------------------
+  check:
+    name: 🔍 CI - Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+
+      - name: 🔧 Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+
+      - name: 🔧 Set up TFLint
+        uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+
+      - name: 🎨 Check formatting
+        run: terraform fmt -check -recursive -diff
+
+      - name: 🏗️ Init (no state needed)
+        run: terraform init -backend=false
+
+      - name: ✅ Validate
+        run: terraform validate
+
+      - name: 🧹 Lint
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # avoids rate limits when TFLint downloads plugins
+        run: tflint --init && tflint
+
+  # ---------------------------------------------------------------------------
+  # 🔍 CI - what would this change do to each workspace? (pull requests only)
+  # ---------------------------------------------------------------------------
+  plan:
+    name: 🔍 CI - Plan
+    if: github.event_name == 'pull_request'
+    needs: check
+    strategy:
+      fail-fast: false # see every workspace's plan, even if one fails
+      matrix:
+        workspace: [dev, staging, prod]
+    uses: ./.github/workflows/workspace.yml
+    with:
+      workspace: ${{ matrix.workspace }}
+
+  # ---------------------------------------------------------------------------
+  # 🚀 CD - promote the same commit through each workspace in turn
+  # ---------------------------------------------------------------------------
+  dev:
+    name: 🔵 dev
+    if: github.event_name != 'pull_request'
+    needs: check
+    uses: ./.github/workflows/workspace.yml
+    with:
+      workspace: dev
+      deploy: true
+      destroy: ${{ inputs.destroy == true }}
+
+  staging:
+    name: 🟡 staging
+    needs: dev
+    uses: ./.github/workflows/workspace.yml
+    with:
+      workspace: staging
+      deploy: true
+      destroy: ${{ inputs.destroy == true }}
+
+  prod:
+    name: 🔴 prod
+    needs: staging
+    uses: ./.github/workflows/workspace.yml
+    with:
+      workspace: prod
+      deploy: true
+      destroy: ${{ inputs.destroy == true }}

@@ -1,0 +1,10 @@
+# 1️⃣ Walkthrough step 1: keep state on your machine while you learn workspaces.
+#
+#   Copy-Item local_override.tf.example local_override.tf
+#
+# An *_override.tf file replaces the azurerm backend in backend.tf, and it's
+# git-ignored, so it never reaches the pipeline. Delete it in step 2 and run
+# `terraform init -migrate-state` to move every workspace into Azure Storage.
+terraform {
+  backend "local" {}
+}
